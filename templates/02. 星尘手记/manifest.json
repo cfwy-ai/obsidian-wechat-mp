@@ -171,6 +171,14 @@
       "asset_ids": [
         "mono-footer-v4"
       ]
+    },
+    {
+      "component_id": "mono-code-header-v1",
+      "file": "正文组件结构/mono-code-header-v1.html",
+      "slot": "before_codeblock",
+      "asset_ids": [
+        "mono-code-controls-v3"
+      ]
     }
   ],
   "article_header": {

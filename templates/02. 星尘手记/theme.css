@@ -66,11 +66,14 @@
  background-image:url("theme-asset://mono-divider-nebula-v5");background-repeat:no-repeat;background-position:center;background-size:contain;
 }
 #nice hr:has(+ h1),#nice hr:has(+ h2) {display:none;}
+#nice p.mono-code-header {
+ margin:28px 0 0;padding:18px 16px 14px;border:1px solid #7D7D7D;border-top:1px solid #484848;border-bottom:none;border-radius:9px 9px 0 0;background-color:transparent;font-size:0;line-height:0;
+}
+#nice p.mono-code-header img {display:block;width:54px;height:14px;max-width:100%;margin:0;padding:0;border:none;border-radius:0;}
 #nice pre {
- margin:28px 0;padding:18px 16px 64px;border:1px solid #7D7D7D;border-top:1px solid #484848;border-radius:9px;background-color:transparent;color:#333333;
+ margin:0 0 28px;padding:0 16px 64px;border:1px solid #7D7D7D;border-top:none;border-radius:0 0 9px 9px;background-color:transparent;color:#333333;
  background-image:url("theme-asset://mono-code-phases-v4");background-position:right bottom;background-repeat:no-repeat;background-size:130px 39px;
 }
-#nice pre::before {content:" ";display:block;width:54px;height:14px;margin:0 0 14px;font-size:0;line-height:0;background-image:url("theme-asset://mono-code-controls-v3");background-position:left top;background-repeat:no-repeat;background-size:54px 14px;}
 #nice pre code {display:block;padding:0;border:none;background-color:transparent;color:#333333;font-family:"Courier New",Menlo,Consolas,monospace;font-size:13px;line-height:1.85;white-space:pre-wrap;word-break:break-all;}
 #nice pre .hljs-comment,#nice pre .hljs-quote {color:#838383;font-style:italic;}
 #nice pre .hljs-keyword,#nice pre .hljs-selector-tag,#nice pre .hljs-built_in {color:#111111;font-weight:700;}

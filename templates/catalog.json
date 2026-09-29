@@ -290,13 +290,13 @@
     },
     {
       "path": "02. 星尘手记/manifest.json",
-      "bytes": 7447,
-      "sha256": "cc05cc102fb28f076af73bea595606c4859d5e462579e96515545d3963d120f9"
+      "bytes": 7661,
+      "sha256": "f752df5d344cd823fce74eded38e11efd3bc6757c8dbc2454780bcf980be4471"
     },
     {
       "path": "02. 星尘手记/theme.css",
-      "bytes": 8286,
-      "sha256": "623e47996dee630e234164e31906ba9cc933c2f80a2a209b7cb968984d31dc07"
+      "bytes": 8380,
+      "sha256": "a725643c3bb4b7556336b35667b37e6c3b5e622499528da3e3dd04dc78943a8c"
     },
     {
       "path": "02. 星尘手记/主题展示案例/0. 案例预览.md",
@@ -352,6 +352,11 @@
       "path": "02. 星尘手记/主题视觉规范/3. 正文配图规范.md",
       "bytes": 2652,
       "sha256": "1c223cee494d3a8cdbfedcf6a1f451708052c0f87bde62aaca063ad560935157"
+    },
+    {
+      "path": "02. 星尘手记/正文组件结构/mono-code-header-v1.html",
+      "bytes": 89,
+      "sha256": "4980c6a2bb9804f16d187d7d60bb656aaebbe7651ca59c77ab806925c8d495e2"
     },
     {
       "path": "02. 星尘手记/正文组件结构/mono-ending-v4.html",
