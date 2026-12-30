@@ -73,3 +73,22 @@ test('主题资源监听覆盖 v3 CSS、组件、素材和目录本身，并守�
     false,
   );
 });
+
+test('未指定主题目录时，库根目录的普通文章也可以预览', () => {
+  for (const unset of ['', undefined, null, '  ', '/', '///']) {
+    const article = file('根目录文章.md');
+    assert.equal(isConfiguredThemePath(article.path, unset), false);
+    assert.equal(isConfiguredThemeResourcePath(article.path, unset), false);
+    assert.equal(isThemeDocument(article, unset), false);
+    assert.equal(isPreviewableMarkdownDocument(article, unset), true);
+    assert.equal(isPreviewableMarkdownDocument(file('文章/例子.md'), unset), true);
+  }
+});
+
+test('识别已配置的主题目录时仍保留根目录同名文章', () => {
+  const same = '我的主题.md';
+  const folder = '/排版模板/';
+  assert.equal(isConfiguredThemePath('排版模板/' + same, folder), true);
+  assert.equal(isPreviewableMarkdownDocument(file('排版模板/' + same), folder), false);
+  assert.equal(isPreviewableMarkdownDocument(file(same), folder), true);
+});

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { setImmediate } from 'node:timers';
 
-const ENCODER_VERSION = 'copy-encoding-v1';
+const ENCODER_VERSION = 'copy-encoding-v2';
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const isPng = (bytes) => bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_SIGNATURE);
 const isJpeg = (bytes) => bytes.length >= 3
@@ -12,13 +12,37 @@ const roleOf = (record) => record?.origin === 'theme' ? 'theme'
 const defaultYield = () => new Promise((resolve) => setImmediate(resolve));
 
 /** NativeImage 的位图在每个四字节像素的末尾保存 alpha。 */
-const hasTransparency = (image) => {
-  const bitmap = image.toBitmap();
+const hasTransparency = (bitmap) => {
   for (let index = 3; index < bitmap.length; index += 4) {
     if (bitmap[index] !== 255) return true;
   }
   return false;
 };
+
+// macOS 窗口截图常有一圈透明阴影。仅在白底正文且内容区完全不透明时
+// 允许把这圈边缘合成到白底。不要将图标、镂空图、半透明图层压成白块。
+function whiteFrameImage(bitmap, size, nativeImage) {
+  const { width, height } = size;
+  if (Math.min(width, height) < 360 || bitmap.length !== width * height * 4
+    || typeof nativeImage.createFromBitmap !== 'function') return null;
+  const dx = Math.ceil(width * 0.06);
+  const dy = Math.ceil(height * 0.06);
+  for (let y = dy; y < height - dy; y++) {
+    for (let i = (y * width + dx) * 4 + 3, end = (y * width + width - dx) * 4; i < end; i += 4) {
+      if (bitmap[i] !== 255) return null;
+    }
+  }
+  // NativeImage.toBitmap() 为预乘 alpha。只处理副本，避免改动原图与缓存。
+  const pixels = Buffer.from(bitmap);
+  for (let i = 0; i < pixels.length; i += 4) {
+    const white = 255 - pixels[i + 3];
+    if (!white) continue;
+    for (let c = 0; c < 3; c++) pixels[i + c] = Math.min(255, pixels[i + c] + white);
+    pixels[i + 3] = 255;
+  }
+  const flattened = nativeImage.createFromBitmap(pixels, { width, height, scaleFactor: 1 });
+  return flattened.isEmpty() ? null : flattened;
+}
 
 const cacheKeyFor = (file, role, policy) => {
   if (typeof file?.path !== 'string' || !file.path || file?.stat?.mtime == null) return null;
@@ -64,10 +88,12 @@ export function createClipboardImageTransformer({
     cacheBytes += size;
   };
 
-  const transform = async (input, file, mimeType, record = {}) => {
+  const transform = async (input, file, mimeType, record = {}, compact = null) => {
     const role = roleOf(record);
     if (role === 'generated') return { bytes: Buffer.from(input), mimeType: record.mimeType || mimeType };
-    const key = cacheKeyFor(file, role, policy);
+    const optimize = role === 'article' && compact !== null;
+    const allowMatte = optimize && compact.whiteFrame === true;
+    const key = cacheKeyFor(file, role, optimize ? [...policy, 'compact', allowMatte] : policy);
     const cached = key && cache.get(key);
     if (cached) {
       stats.hits += 1;
@@ -94,7 +120,7 @@ export function createClipboardImageTransformer({
     }) : image;
 
     // 已合规的 JPEG 不再次有损压缩，也不因统一转 PNG 而膨胀。
-    if (role === 'article' && !needsResize && isJpeg(bytes)
+    if (!optimize && role === 'article' && !needsResize && isJpeg(bytes)
       && bytes.byteLength <= maxSingleImageBytes) {
       const result = { bytes, mimeType: 'image/jpeg' };
       remember(key, result);
@@ -107,10 +133,18 @@ export function createClipboardImageTransformer({
     const png = !needsResize && isPng(bytes) && bytes.byteLength < encodedPng.byteLength
       ? bytes : encodedPng;
     let result = { bytes: png, mimeType: 'image/png' };
-    if (role === 'article' && !hasTransparency(resized)) {
-      stats.jpegEncodes += 1;
-      const jpeg = Buffer.from(resized.toJPEG(jpegQuality));
-      if (jpeg.byteLength < png.byteLength) result = { bytes: jpeg, mimeType: 'image/jpeg' };
+    if (role === 'article') {
+      const bitmap = resized.toBitmap();
+      const opaque = !hasTransparency(bitmap) ? resized
+        : allowMatte ? whiteFrameImage(bitmap, resized.getSize(), nativeImage) : null;
+      if (opaque) {
+        stats.jpegEncodes += 1;
+        const jpeg = Buffer.from(opaque.toJPEG(optimize ? Math.min(85, jpegQuality) : jpegQuality));
+        if (jpeg.byteLength && jpeg.byteLength < png.byteLength) result = { bytes: jpeg, mimeType: 'image/jpeg' };
+        if (optimize && !needsResize && isJpeg(bytes) && bytes.byteLength < result.bytes.byteLength) {
+          result = { bytes, mimeType: 'image/jpeg' };
+        }
+      }
     }
     if (result.bytes.byteLength === 0) throw new Error('图片编码结果为空');
     remember(key, result);
@@ -118,6 +152,8 @@ export function createClipboardImageTransformer({
   };
 
   transform.cacheStats = () => ({ ...stats, entries: cache.size, bytes: cacheBytes });
+  transform.compact = (input, file, mimeType, record, options = {}) =>
+    transform(input, file, mimeType, record, options);
   transform.clearCache = () => { cache.clear(); cacheBytes = 0; };
   return transform;
 }

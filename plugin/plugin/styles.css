@@ -796,3 +796,23 @@
 .wechat-mp-theme-gallery-item p { margin: 6px 0 12px; }
 .wechat-mp-theme-gallery-item small { display: block; color: var(--text-muted); margin-bottom: 8px; }
 .wechat-mp-theme-gallery-item img { display: block; max-width: 100%; max-height: 720px; object-fit: contain; margin-inline: auto; }
+
+.wechat-mp-copy-parts .wechat-mp-copy-part {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  border-top:1px solid var(--background-modifier-border);
+  padding:12px 0;
+}
+.wechat-mp-copy-parts small {
+  display:block;
+  color:var(--text-muted);
+  font-size:var(--font-ui-small);
+}
+.wechat-mp-copy-parts .wechat-mp-copy-status {
+  color:var(--text-accent);
+  margin:10px 0;
+  font-size:var(--font-ui-small);
+}
+.wechat-mp-copy-parts .modal-content { overflow:auto; }

@@ -5,11 +5,13 @@ import { clipboard, nativeImage, remote } from 'electron';
 import { ItemView, MarkdownView, Notice, setIcon, TFile } from 'obsidian';
 import { VIEW_TYPE } from './constants.mjs';
 import {
-  copyRenderedArticle,
+  prepareArticleCopy,
   createCopyLock,
   createCopySnapshot,
   formatCopyResultNotice,
 } from './copy.mjs';
+import { materializeNestedLists } from '../src/nested-lists.mjs';
+import { CopyPartsModal } from './copy-parts-modal.mjs';
 import { createClipboardImageTransformer } from './copy-image-encoding.mjs';
 import { ExportLongImageModal } from './export-modal.mjs';
 import { resolveGalleryImageRecords } from './gallery-images.mjs';
@@ -136,6 +138,7 @@ export class WechatPreviewView extends ItemView {
 
   async onClose() {
     this.closed = true;
+    this.partsModal?.close();
     this.headerContext = null;
     this.headerControls?.dispose();
     this.refreshId += 1;
@@ -204,7 +207,13 @@ export class WechatPreviewView extends ItemView {
       text: '复制图文',
     });
     this.copyButtonEl.disabled = true;
-    this.copyButtonEl.addEventListener('click', () => void this.copyCurrent());
+    this.copyButtonEl.title = '点击复制完整图文，右键或按住 Shift 点击可分段复制';
+    this.copyButtonEl.addEventListener('click', event => void this.copyCurrent(event.shiftKey));
+    this.copyButtonEl.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.copyCurrent(true);
+    });
 
     this.headerControls = createArticleHeaderControls({
       getContext: () => this.headerContext,
@@ -633,9 +642,53 @@ export class WechatPreviewView extends ItemView {
     return { bytes: resized.toPNG(), mimeType: 'image/png' };
   }
 
-  async copyCurrent() {
+  async articleText(article) {
+    const view = this.plugin.getCurrentSourceLeaf()?.view;
+    if (view instanceof MarkdownView && view.file === article && view.getMode() === 'source') {
+      return view.editor.getValue();
+    }
+    return this.app.vault.cachedRead(article);
+  }
+
+  async prepareCopy(snapshot, forceSplit = false) {
+    const { article, render } = snapshot;
+    if (render.missingImages?.length) {
+      throw new Error('有 '+render.missingImages.length+' 张图片未找到，未改动剪贴板。'+render.missingImages[0]);
+    }
+    const copyRender = await this.materializeRenderForLayout(render, referenceCopyLayoutWidth(render, MIN_EXPORT_LAYOUT_WIDTH));
+    // A native ordered list has no text marker. A paste handler may strip its CSS.
+    const explicit = materializeNestedLists(copyRender.html, { explicitOrderedLists: true });
+    const plan = await prepareArticleCopy({
+      html: explicit.html,
+      text: render.text ?? this.articleRootEl.querySelector('#nice')?.innerText ?? '',
+      images: copyRender.images,
+      themeId: render.themeId,
+      forceSplit,
+      resolveFile: (_reference, image) => this.resolveImageRecordFile(image, article),
+      readBinary: file => this.plugin.themeResources.readBinary(file),
+      transformImage: this.copyImageTransformer,
+      embedImages: true,
+    });
+    for (const part of plan.parts) part.warnings.push(...explicit.warnings, ...(copyRender.imageWarnings ?? []));
+    return plan;
+  }
+
+  async writeCopyPart(snapshot, part, sink = clipboard) {
+    const {article, render} = snapshot;
+    const text = await this.articleText(article);
+    if (this.closed || render !== this.lastRender || article !== this.plugin.getCurrentDocument()
+      || render.articlePath !== article.path || render.themePath !== this.getSelectedThemePath()
+      || text !== render.sourceText || this.plugin.refreshTimer !== null) {
+      throw new Error('文章、图片或主题已变化，请等预览更新后重新复制。');
+    }
+    sink.write({html:part.html, text:part.text});
+  }
+
+  async copyCurrent(forceSplit = false) {
     if (this.headerSaving || this.headerUploading || this.exporting || !this.copyLock.acquire()) return;
     this.updateActionButtons();
+    const label = this.copyButtonEl.querySelector('.wechat-mp-button-text');
+    if (label) label.textContent = '准备中…';
     try {
       let snapshot = null;
       for (let attempt = 0; attempt < 2 && !snapshot; attempt += 1) {
@@ -643,6 +696,7 @@ export class WechatPreviewView extends ItemView {
         if (!article) return;
         const themePath = this.getSelectedThemePath();
         snapshot = createCopySnapshot({ render: this.lastRender, article, themePath });
+        if (snapshot && snapshot.render.sourceText !== await this.articleText(article)) snapshot = null;
         if (!snapshot) await this.refresh();
       }
 
@@ -656,30 +710,24 @@ export class WechatPreviewView extends ItemView {
         return;
       }
 
-      const { article, render } = snapshot;
-      const copyRender = await this.materializeRenderForLayout(render, referenceCopyLayoutWidth(render, MIN_EXPORT_LAYOUT_WIDTH));
-      const result = await copyRenderedArticle({
-        html: copyRender.html,
-        text:
-          render.text ??
-          this.articleRootEl.querySelector('#nice')?.innerText ??
-          this.articleRootEl.textContent ??
-          '',
-        images: copyRender.images,
-        resolveFile: (_reference, image) => this.resolveImageRecordFile(image, article),
-        readBinary: (file) => this.plugin.themeResources.readBinary(file),
-        transformImage: this.copyImageTransformer,
-        embedImages: true,
-        _clipboard: clipboard,
-      });
-
-      if (copyRender.imageWarnings?.length) result.warnings.push(...copyRender.imageWarnings);
-
-      new Notice(formatCopyResultNotice(result));
-      if (result.warnings.length > 0) console.warn('[长风·公众号排版]', result.warnings);
+      const plan = await this.prepareCopy(snapshot, forceSplit);
+      if (this.closed || this.lastRender !== snapshot.render) throw new Error('预览已更新，请重新复制。');
+      if (plan.parts.length > 1) {
+        this.partsModal?.close();
+        this.partsModal = new CopyPartsModal(this.app, plan.parts,
+          part => this.writeCopyPart(snapshot, part), () => { this.partsModal = null; });
+        this.partsModal.open();
+      } else {
+        const [result] = plan.parts;
+        await this.writeCopyPart(snapshot, result);
+        result.optimized = plan.optimized;
+        new Notice(formatCopyResultNotice(result));
+        if (result.warnings.length) console.warn('[长风·公众号排版]', result.warnings);
+      }
     } catch (error) {
       new Notice(`复制失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
+      if (label) label.textContent = '复制图文';
       this.copyLock.release();
       this.updateActionButtons();
     }
@@ -952,6 +1000,8 @@ export class WechatPreviewView extends ItemView {
       this.renderWarnings([...problems, ...headerState.warnings, ...result.warnings, ...materialized.warnings]);
       this.articleRootEl.innerHTML = materialized.html;
       this.lastRender = {
+        sourceText: source,
+        missingImages: result.warnings.filter(w => w.startsWith('找不到图片，已略过')),
         articlePath: article.path,
         themePath: selected.path,
         themeId: selected.themeId,

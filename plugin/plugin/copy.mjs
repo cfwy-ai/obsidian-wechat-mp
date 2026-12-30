@@ -8,6 +8,7 @@ import {
 } from '../src/wechat-compat.mjs';
 import { transformSanitizedHtmlElements } from '../src/sanitize.mjs';
 import { normalizeWechatAssetUrl } from '../src/theme-package.mjs';
+import { planCompleteCopy } from './copy-plan.mjs';
 
 export const DEFAULT_IMAGE_EMBED_LIMIT = 12 * 1024 * 1024;
 export const DEFAULT_CLIPBOARD_HTML_LIMIT = 4 * 1024 * 1024;
@@ -341,6 +342,7 @@ export function formatCopyResultNotice(result) {
   const reasons = Object.entries(stats.degradationReasons ?? {})
     .filter(([, count]) => count > 0)
     .map(([code, count]) => `${DEGRADATION_REASON_LABELS[code] ?? code} ${count} 处`);
+  if (result.optimized) parts.push('已优化复制体积，原图不变');
   return `已复制：${parts.join('，')}。${
     fallbacks.length > 0 ? `降级：${fallbacks.join('，')}。` : ''
   }${reasons.length > 0 ? `原因：${reasons.join('、')}。` : ''}`;
@@ -499,7 +501,9 @@ export async function copyRenderedArticle({
   const baselineHtml = serializeDecisions();
   let projectedHtmlBytes = byteLength(baselineHtml);
   if (projectedHtmlBytes > maxHtmlBytes) {
-    throw new Error('文章基础 HTML 已超过剪贴板安全上限，未写入剪贴板');
+    const error = new Error('文章基础 HTML 已超过剪贴板安全上限，未写入剪贴板');
+    error.code = 'COPY_HTML_LIMIT';
+    throw error;
   }
 
   let committedImageBytes = 0;
@@ -832,7 +836,9 @@ export async function copyRenderedArticle({
   }
   const finalHtmlBytes = byteLength(output);
   if (finalHtmlBytes > maxHtmlBytes) {
-    throw new Error('复制结果超过剪贴板 HTML 安全上限，未写入剪贴板');
+    const error = new Error('复制结果超过剪贴板 HTML 安全上限，未写入剪贴板');
+    error.code = 'COPY_HTML_LIMIT';
+    throw error;
   }
 
   const deliveredResources = new Set();
@@ -903,4 +909,9 @@ export async function copyRenderedArticle({
           ? 'mixed'
           : 'placeholders',
   };
+}
+
+/** 交互入口先准备完整结果，再由界面把整篇或用户指定的一段写入剪贴板。 */
+export function prepareArticleCopy(options) {
+  return planCompleteCopy(options, copyRenderedArticle);
 }

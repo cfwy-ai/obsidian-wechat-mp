@@ -66,6 +66,17 @@ export default class ChangfengWechatMpPlugin extends Plugin {
     this.headingBreakTools = new HeadingBreakTools(this);
     this.registerView(VIEW_TYPE, (leaf) => new WechatPreviewView(leaf, this));
 
+    this.addCommand({
+      id: 'copy-article-in-parts',
+      name: '分段复制图文',
+      callback: async () => {
+        if (!this.hasPreviewView()) await this.openPreviewMode(false);
+        const view = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0]?.view;
+        if (view instanceof WechatPreviewView) await view.copyCurrent(true);
+        else new Notice('请先打开一篇 Markdown 笔记。');
+      },
+    });
+
     this.addRibbonIcon('columns-2', '切换公众号排版模式', () => {
       void this.togglePreviewMode(true);
     });
@@ -137,7 +148,8 @@ export default class ChangfengWechatMpPlugin extends Plugin {
     );
     this.registerEvent(
       this.app.vault.on('rename', (file, oldPath) => {
-        const wasCurrent = oldPath === this.currentDocument?.path;
+        // Obsidian mutates TFile.path before emitting rename.
+        const wasCurrent = file === this.currentDocument || oldPath === this.currentDocument?.path;
         const touchesTheme =
           isConfiguredThemeRepositoryChange(file?.path, this.settings.themeFolder) ||
           isConfiguredThemeRepositoryChange(oldPath, this.settings.themeFolder) ||

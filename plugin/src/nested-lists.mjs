@@ -150,7 +150,7 @@ export function preserveOrderedListImageSemantics(html, rule) {
   return output;
 }
 
-function convertNestedLists(html, { orderedListImages = null } = {}) {
+function convertNestedLists(html, { orderedListImages = null, explicitOrderedLists = false } = {}) {
   if (typeof html !== 'string' || !/<(?:ul|ol)\b/i.test(html)) return noOp(html);
   const $ = load(html, { withStartIndices: true, withEndIndices: true }, false);
   const scopes = $('[id="nice"]');
@@ -160,7 +160,7 @@ function convertNestedLists(html, { orderedListImages = null } = {}) {
   const containsList = node => $(node).find('ul,ol').toArray().some(n => !inCode(n));
   const roots = $(scope).find('ul,ol').toArray().filter(node =>
     !inCode(node) && !$(node).parents('ul,ol').length
-      && (containsList(node) || (orderedListImages && node.tagName === 'ol')));
+      && (containsList(node) || ((orderedListImages || explicitOrderedLists) && node.tagName === 'ol')));
   if (!roots.length) return noOp(html);
   const warnings = new Set();
   let listCount = 0, itemCount = 0, maxDepth = 0;
@@ -221,7 +221,7 @@ function convertNestedLists(html, { orderedListImages = null } = {}) {
       const listType = clean(style.get('list-style-type')) || (kind === 'ol'
         ? ({ a:'lower-alpha', A:'upper-alpha', i:'lower-roman', I:'upper-roman' }[node.attribs.type] ?? 'decimal')
         : ['disc','circle','square'][Math.min(depth - 1, 2)]);
-      const reversed = numberedImages && (node.attribs.reversed !== undefined || node.attribs[REVERSED_ATTRIBUTE] === 'true');
+      const reversed = (numberedImages || (explicitOrderedLists && kind === 'ol')) && (node.attribs.reversed !== undefined || node.attribs[REVERSED_ATTRIBUTE] === 'true');
       const stepIndex = reversed ? -1 : 1;
       let index = number(node.attribs.start) ?? (reversed ? $(node).children('li').length : 1);
       if (reversed) group.attr(REVERSED_ATTRIBUTE, 'true');
@@ -235,7 +235,7 @@ function convertNestedLists(html, { orderedListImages = null } = {}) {
         const font = length(itemContext.get('font-size'),16,16);
         const bg = clean(itemStyle.get('background-image'));
         let markerType = clean(itemStyle.get('list-style-type')) || listType;
-        if (numberedImages && markerType === 'none') markerType = 'decimal';
+        if ((numberedImages || (explicitOrderedLists && kind === 'ol' && (!bg || bg === 'none'))) && markerType === 'none') markerType = 'decimal';
         const marker = isTask(child) || (!numberedImages && bg && bg !== 'none') ? ''
           : markerFor(kind,markerType,index,warnings);
         labels.set(child,marker);

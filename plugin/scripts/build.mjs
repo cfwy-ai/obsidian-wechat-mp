@@ -38,8 +38,15 @@ await Promise.all([
   copyVerifiedTemplates(templatesRoot, join(distDir, 'templates')),
 ]);
 
-try { await cp(join(root, '..', 'LICENSE'), join(distDir, 'LICENSE')); }
-catch (error) { if (error.code !== 'ENOENT') throw error; }
+// 发布仓的许可证属于该插件。开发总仓里从同一个发布工作区取文件。
+const releaseLicense = join(root, '..', '4. 对外发布', 'GitHub 仓库', 'LICENSE');
+const standaloneLicense = join(root, '..', 'LICENSE');
+try {
+  await cp(standaloneLicense, join(distDir, 'LICENSE'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  await cp(releaseLicense, join(distDir, 'LICENSE'));
+}
 
 console.log(`构建完成：${distDir}`);
 console.log(`内置模板：${templateSummary.themes} 套，已验证 ${templateSummary.files} 个文件。`);

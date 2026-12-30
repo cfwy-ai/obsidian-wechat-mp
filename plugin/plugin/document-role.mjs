@@ -14,8 +14,10 @@ const pathParts = (path) => {
 
 /** 只有配置的主题目录直属 Markdown 才是主题。 */
 export function isConfiguredThemePath(path, themeFolder) {
+  const folder = trimSlashes(themeFolder);
+  if (!folder) return false;
   const { name, parentPath } = pathParts(path);
-  return parentPath === trimSlashes(themeFolder) && isMarkdownFileName(name);
+  return parentPath === folder && isMarkdownFileName(name);
 }
 
 /**

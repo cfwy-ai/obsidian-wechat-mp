@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, lstat, realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -102,4 +103,13 @@ export const option = (name, fallback = '') => {
   return index < 0 ? fallback : process.argv[index + 1] ?? '';
 };
 
-export const resolveTemplatesRoot = (root) => resolve(option('--templates', process.env.WECHAT_MP_TEMPLATES || join(root, '..', 'templates')));
+// 公开仓库和开发总仓只有模板位置不同。命令行的显式路径优先。
+export function resolveTemplatesRoot(root) {
+  const configured = option('--templates', process.env.WECHAT_MP_TEMPLATES);
+  if (configured) return resolve(configured);
+  const standalone = resolve(root, '..', 'templates');
+  if (existsSync(join(standalone, 'catalog.json'))) return standalone;
+  const release = resolve(root, '..', '4. 对外发布', 'GitHub 仓库', 'templates');
+  if (existsSync(join(release, 'catalog.json'))) return release;
+  throw new Error('找不到内置模板。请在总仓执行 git submodule update --init，或设置 WECHAT_MP_TEMPLATES。');
+}
